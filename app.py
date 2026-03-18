@@ -1,7 +1,7 @@
-import json
 import os
 import uuid
-from pathlib import Path
+import threading
+import traceback
 
 from fastapi import FastAPI, UploadFile, File, Request
 from fastapi.responses import HTMLResponse, JSONResponse
@@ -12,38 +12,58 @@ app = FastAPI()
 templates = Jinja2Templates(directory="templates")
 
 MODEL_USE = os.getenv("MODEL_USE", "small")
-MODEL_DIR = os.getenv("MODEL_DIR", "/tmp/models")
-READY_FILE = Path(os.getenv("MODEL_READY_FILE", f"{MODEL_DIR}/ready.json"))
+MODEL_CACHE_DIR = os.getenv("MODEL_CACHE_DIR", "/tmp/models")
 
 model = None
+model_status = "idle"      # idle | loading | ready | failed
+model_error = None
+model_lock = threading.Lock()
 
 
-def model_ready() -> bool:
-    if not READY_FILE.exists():
-        return False
+def warm_model():
+    global model, model_status, model_error
+
+    with model_lock:
+        if model_status in ("loading", "ready"):
+            return
+
+        model_status = "loading"
+        model_error = None
 
     try:
-        data = json.loads(READY_FILE.read_text())
-        return data.get("status") == "ready" and data.get("model") == MODEL_USE
-    except Exception:
-        return False
-
-
-def get_model():
-    global model
-    if model is None:
-        if not model_ready():
-            raise RuntimeError("Model is not ready yet")
-
-        print(f"Loading local Whisper model: {MODEL_USE}")
-        model = WhisperModel(
+        print(f"Warming Whisper model in web container: {MODEL_USE}")
+        loaded_model = WhisperModel(
             MODEL_USE,
             device="cpu",
             compute_type="int8",
-            download_root=MODEL_DIR,
+            download_root=MODEL_CACHE_DIR,
         )
-        print(f"Whisper model loaded: {MODEL_USE}")
-    return model
+
+        with model_lock:
+            model = loaded_model
+            model_status = "ready"
+
+        print(f"Model ready in web container: {MODEL_USE}")
+
+    except Exception as e:
+        print("MODEL WARMUP ERROR:", repr(e))
+        traceback.print_exc()
+        with model_lock:
+            model_status = "failed"
+            model_error = str(e)
+
+
+def ensure_background_warmup():
+    with model_lock:
+        if model_status in ("loading", "ready"):
+            return
+    thread = threading.Thread(target=warm_model, daemon=True)
+    thread.start()
+
+
+@app.on_event("startup")
+def startup_event():
+    ensure_background_warmup()
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -56,17 +76,19 @@ async def health():
     return {
         "ok": True,
         "model": MODEL_USE,
-        "ready": model_ready(),
+        "status": model_status,
+        "error": model_error,
     }
 
 
 @app.post("/transcribe")
 async def transcribe(file: UploadFile = File(...)):
-    if not model_ready():
+    if model_status != "ready":
+        ensure_background_warmup()
         return JSONResponse(
             {
                 "error": "Model warming up",
-                "ready": False,
+                "status": model_status,
                 "model": MODEL_USE,
             },
             status_code=503,
@@ -80,8 +102,7 @@ async def transcribe(file: UploadFile = File(...)):
         f.write(content)
 
     try:
-        whisper = get_model()
-        segments, info = whisper.transcribe(
+        segments, info = model.transcribe(
             temp_filename,
             beam_size=1,
             vad_filter=True,
@@ -93,18 +114,17 @@ async def transcribe(file: UploadFile = File(...)):
             "language": getattr(info, "language", None),
             "duration": getattr(info, "duration", None),
             "model": MODEL_USE,
-            "ready": True,
+            "status": model_status,
         })
 
     except Exception as e:
-        import traceback
         print("TRANSCRIBE ERROR:", repr(e))
         traceback.print_exc()
         return JSONResponse(
             {
                 "error": str(e),
                 "model": MODEL_USE,
-                "ready": model_ready(),
+                "status": model_status,
             },
             status_code=500,
         )
