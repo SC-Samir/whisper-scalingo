@@ -15,7 +15,7 @@ MODEL_USE = os.getenv("MODEL_USE", "small")
 MODEL_CACHE_DIR = os.getenv("MODEL_CACHE_DIR", "/tmp/models")
 
 model = None
-model_status = "idle"      # idle | loading | ready | failed
+model_status = "idle"   # idle | loading | ready | failed
 model_error = None
 model_lock = threading.Lock()
 
@@ -26,12 +26,12 @@ def warm_model():
     with model_lock:
         if model_status in ("loading", "ready"):
             return
-
         model_status = "loading"
         model_error = None
 
     try:
         print(f"Warming Whisper model in web container: {MODEL_USE}")
+
         loaded_model = WhisperModel(
             MODEL_USE,
             device="cpu",
@@ -42,6 +42,7 @@ def warm_model():
         with model_lock:
             model = loaded_model
             model_status = "ready"
+            model_error = None
 
         print(f"Model ready in web container: {MODEL_USE}")
 
@@ -57,6 +58,7 @@ def ensure_background_warmup():
     with model_lock:
         if model_status in ("loading", "ready"):
             return
+
     thread = threading.Thread(target=warm_model, daemon=True)
     thread.start()
 
@@ -77,6 +79,7 @@ async def health():
         "ok": True,
         "model": MODEL_USE,
         "status": model_status,
+        "ready": model_status == "ready",
         "error": model_error,
     }
 
@@ -89,6 +92,7 @@ async def transcribe(file: UploadFile = File(...)):
             {
                 "error": "Model warming up",
                 "status": model_status,
+                "ready": False,
                 "model": MODEL_USE,
             },
             status_code=503,
@@ -115,6 +119,7 @@ async def transcribe(file: UploadFile = File(...)):
             "duration": getattr(info, "duration", None),
             "model": MODEL_USE,
             "status": model_status,
+            "ready": True,
         })
 
     except Exception as e:
@@ -125,6 +130,7 @@ async def transcribe(file: UploadFile = File(...)):
                 "error": str(e),
                 "model": MODEL_USE,
                 "status": model_status,
+                "ready": model_status == "ready",
             },
             status_code=500,
         )

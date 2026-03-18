@@ -11,6 +11,12 @@
       margin: 40px auto;
       padding: 0 16px;
     }
+    h1 {
+      margin-bottom: 8px;
+    }
+    p {
+      color: #444;
+    }
     .buttons {
       margin: 20px 0;
       display: flex;
@@ -62,14 +68,15 @@
         const res = await fetch("/health");
         const data = await res.json();
         return data;
-      } catch {
-        return { ready: false };
+      } catch (err) {
+        return { status: "failed", ready: false, error: String(err) };
       }
     }
 
     startBtn.addEventListener("click", async () => {
       const health = await checkHealth();
-      if (!health.ready) {
+
+      if (health.status !== "ready") {
         statusEl.textContent = `Status: model warming up (${health.model || "unknown"})`;
         resultEl.textContent = "Model is not ready yet. Retry in a moment.";
         return;
@@ -82,10 +89,14 @@
         stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         audioChunks = [];
 
-        mediaRecorder = new MediaRecorder(stream, { mimeType: "audio/webm" });
+        mediaRecorder = new MediaRecorder(stream, {
+          mimeType: "audio/webm"
+        });
 
         mediaRecorder.ondataavailable = (event) => {
-          if (event.data.size > 0) audioChunks.push(event.data);
+          if (event.data.size > 0) {
+            audioChunks.push(event.data);
+          }
         };
 
         mediaRecorder.onstart = () => {
@@ -117,7 +128,8 @@
             resultEl.textContent = data.text || "(no text detected)";
             statusEl.textContent = `Status: done (${data.model})`;
           } catch (err) {
-            resultEl.textContent = err.message;
+            console.error(err);
+            resultEl.textContent = err.message || "Error during transcription.";
             statusEl.textContent = "Status: error";
           } finally {
             startBtn.disabled = false;
@@ -131,6 +143,8 @@
       } catch (err) {
         console.error(err);
         statusEl.textContent = "Status: microphone denied or unavailable";
+        startBtn.disabled = false;
+        stopBtn.disabled = true;
       }
     });
 
