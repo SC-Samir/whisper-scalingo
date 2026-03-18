@@ -9,12 +9,17 @@ app = FastAPI()
 templates = Jinja2Templates(directory="templates")
 
 MODEL_SIZE = os.getenv("WHISPER_MODEL", "base")
+model = None
 
-model = WhisperModel(
-    MODEL_SIZE,
-    device="cpu",
-    compute_type="int8"
-)
+def get_model():
+    global model
+    if model is None:
+        model = WhisperModel(
+            MODEL_SIZE,
+            device="cpu",
+            compute_type="int8"
+        )
+    return model
 
 @app.get("/", response_class=HTMLResponse)
 async def home(request: Request):
@@ -30,7 +35,8 @@ async def transcribe(file: UploadFile = File(...)):
         f.write(content)
 
     try:
-        segments, info = model.transcribe(temp_filename)
+        whisper = get_model()
+        segments, info = whisper.transcribe(temp_filename)
         text = " ".join(segment.text.strip() for segment in segments).strip()
 
         return JSONResponse({
