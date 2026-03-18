@@ -1,5 +1,6 @@
 import os
 import uuid
+import traceback
 from fastapi import FastAPI, UploadFile, File, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.templating import Jinja2Templates
@@ -14,11 +15,13 @@ model = None
 def get_model():
     global model
     if model is None:
+        print(f"Loading Whisper model: {MODEL_SIZE}")
         model = WhisperModel(
             MODEL_SIZE,
             device="cpu",
             compute_type="int8"
         )
+        print(f"Whisper model loaded: {MODEL_SIZE}")
     return model
 
 @app.get("/", response_class=HTMLResponse)
@@ -36,15 +39,32 @@ async def transcribe(file: UploadFile = File(...)):
 
     try:
         whisper = get_model()
-        segments, info = whisper.transcribe(temp_filename)
+
+        segments, info = whisper.transcribe(
+            temp_filename,
+            beam_size=1,
+            vad_filter=True
+        )
+
         text = " ".join(segment.text.strip() for segment in segments).strip()
 
         return JSONResponse({
             "text": text,
-            "language": info.language,
-            "duration": info.duration,
+            "language": getattr(info, "language", None),
+            "duration": getattr(info, "duration", None),
             "model": MODEL_SIZE
         })
+
+    except Exception as e:
+        print("TRANSCRIBE ERROR:", repr(e))
+        traceback.print_exc()
+        return JSONResponse(
+            {
+                "error": str(e),
+                "model": MODEL_SIZE
+            },
+            status_code=500
+        )
     finally:
         if os.path.exists(temp_filename):
             os.remove(temp_filename)
