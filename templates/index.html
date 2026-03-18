@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="fr">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -10,12 +10,6 @@
       max-width: 720px;
       margin: 40px auto;
       padding: 0 16px;
-    }
-    h1 {
-      margin-bottom: 8px;
-    }
-    p {
-      color: #444;
     }
     .buttons {
       margin: 20px 0;
@@ -42,16 +36,16 @@
   </style>
 </head>
 <body>
-  <h1>Speech to Text</h1>
-  <p>Autorise le micro, parle, puis clique sur Stop pour transcrire.</p>
+  <h1>Speech to Text Demo</h1>
+  <p>Click start, speak, then stop and transcribe.</p>
 
   <div class="buttons">
     <button id="startBtn">Start recording</button>
     <button id="stopBtn" disabled>Stop and transcribe</button>
   </div>
 
-  <div id="status">Statut : idle</div>
-  <div id="result">Le texte transcrit apparaîtra ici.</div>
+  <div id="status">Status: idle</div>
+  <div id="result">Transcript will appear here.</div>
 
   <script>
     let mediaRecorder;
@@ -63,32 +57,45 @@
     const statusEl = document.getElementById("status");
     const resultEl = document.getElementById("result");
 
-    startBtn.addEventListener("click", async () => {
+    async function checkHealth() {
       try {
-        resultEl.textContent = "Le texte transcrit apparaîtra ici.";
-        statusEl.textContent = "Statut : demande d'accès micro...";
+        const res = await fetch("/health");
+        const data = await res.json();
+        return data;
+      } catch {
+        return { ready: false };
+      }
+    }
+
+    startBtn.addEventListener("click", async () => {
+      const health = await checkHealth();
+      if (!health.ready) {
+        statusEl.textContent = `Status: model warming up (${health.model || "unknown"})`;
+        resultEl.textContent = "Model is not ready yet. Retry in a moment.";
+        return;
+      }
+
+      try {
+        resultEl.textContent = "Transcript will appear here.";
+        statusEl.textContent = "Status: requesting microphone...";
 
         stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         audioChunks = [];
 
-        mediaRecorder = new MediaRecorder(stream, {
-          mimeType: "audio/webm"
-        });
+        mediaRecorder = new MediaRecorder(stream, { mimeType: "audio/webm" });
 
         mediaRecorder.ondataavailable = (event) => {
-          if (event.data.size > 0) {
-            audioChunks.push(event.data);
-          }
+          if (event.data.size > 0) audioChunks.push(event.data);
         };
 
         mediaRecorder.onstart = () => {
-          statusEl.textContent = "Statut : enregistrement...";
+          statusEl.textContent = "Status: recording...";
           startBtn.disabled = true;
           stopBtn.disabled = false;
         };
 
         mediaRecorder.onstop = async () => {
-          statusEl.textContent = "Statut : envoi audio...";
+          statusEl.textContent = "Status: uploading audio...";
           stopBtn.disabled = true;
 
           const audioBlob = new Blob(audioChunks, { type: "audio/webm" });
@@ -101,17 +108,17 @@
               body: formData
             });
 
+            const data = await response.json();
+
             if (!response.ok) {
-              throw new Error("Erreur pendant la transcription");
+              throw new Error(data.error || "Transcription error");
             }
 
-            const data = await response.json();
-            resultEl.textContent = data.text || "(aucun texte détecté)";
-            statusEl.textContent = `Statut : terminé (langue: ${data.language || "unknown"}) (modèle: ${data.model || "unknown"})`;
+            resultEl.textContent = data.text || "(no text detected)";
+            statusEl.textContent = `Status: done (${data.model})`;
           } catch (err) {
-            console.error(err);
-            resultEl.textContent = "Erreur pendant la transcription.";
-            statusEl.textContent = "Statut : erreur";
+            resultEl.textContent = err.message;
+            statusEl.textContent = "Status: error";
           } finally {
             startBtn.disabled = false;
             if (stream) {
@@ -123,13 +130,13 @@
         mediaRecorder.start();
       } catch (err) {
         console.error(err);
-        statusEl.textContent = "Statut : accès micro refusé ou non disponible";
+        statusEl.textContent = "Status: microphone denied or unavailable";
       }
     });
 
     stopBtn.addEventListener("click", () => {
       if (mediaRecorder && mediaRecorder.state !== "inactive") {
-        statusEl.textContent = "Statut : arrêt enregistrement...";
+        statusEl.textContent = "Status: stopping...";
         mediaRecorder.stop();
       }
     });
