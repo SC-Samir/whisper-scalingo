@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Speech to Text Demo</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      max-width: 720px;
+      margin: 40px auto;
+      padding: 0 16px;
+    }
+    h1 {
+      margin-bottom: 8px;
+    }
+    p {
+      color: #444;
+    }
+    .buttons {
+      margin: 20px 0;
+      display: flex;
+      gap: 12px;
+    }
+    button {
+      padding: 12px 16px;
+      font-size: 16px;
+      cursor: pointer;
+    }
+    #status {
+      margin: 16px 0;
+      font-weight: bold;
+    }
+    #result {
+      margin-top: 20px;
+      padding: 16px;
+      border: 1px solid #ddd;
+      border-radius: 8px;
+      min-height: 120px;
+      white-space: pre-wrap;
+    }
+  </style>
+</head>
+<body>
+  <h1>Speech to Text</h1>
+  <p>Autorise le micro, parle, puis clique sur Stop pour transcrire.</p>
+
+  <div class="buttons">
+    <button id="startBtn">Start recording</button>
+    <button id="stopBtn" disabled>Stop and transcribe</button>
+  </div>
+
+  <div id="status">Statut : idle</div>
+  <div id="result">Le texte transcrit apparaîtra ici.</div>
+
+  <script>
+    let mediaRecorder;
+    let audioChunks = [];
+    let stream;
+
+    const startBtn = document.getElementById("startBtn");
+    const stopBtn = document.getElementById("stopBtn");
+    const statusEl = document.getElementById("status");
+    const resultEl = document.getElementById("result");
+
+    startBtn.addEventListener("click", async () => {
+      try {
+        resultEl.textContent = "Le texte transcrit apparaîtra ici.";
+        statusEl.textContent = "Statut : demande d'accès micro...";
+
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        audioChunks = [];
+
+        mediaRecorder = new MediaRecorder(stream, {
+          mimeType: "audio/webm"
+        });
+
+        mediaRecorder.ondataavailable = (event) => {
+          if (event.data.size > 0) {
+            audioChunks.push(event.data);
+          }
+        };
+
+        mediaRecorder.onstart = () => {
+          statusEl.textContent = "Statut : enregistrement...";
+          startBtn.disabled = true;
+          stopBtn.disabled = false;
+        };
+
+        mediaRecorder.onstop = async () => {
+          statusEl.textContent = "Statut : envoi audio...";
+          stopBtn.disabled = true;
+
+          const audioBlob = new Blob(audioChunks, { type: "audio/webm" });
+          const formData = new FormData();
+          formData.append("file", audioBlob, "recording.webm");
+
+          try {
+            const response = await fetch("/transcribe", {
+              method: "POST",
+              body: formData
+            });
+
+            if (!response.ok) {
+              throw new Error("Erreur pendant la transcription");
+            }
+
+            const data = await response.json();
+            resultEl.textContent = data.text || "(aucun texte détecté)";
+            statusEl.textContent = `Statut : terminé (langue: ${data.language || "unknown"})`;
+          } catch (err) {
+            console.error(err);
+            resultEl.textContent = "Erreur pendant la transcription.";
+            statusEl.textContent = "Statut : erreur";
+          } finally {
+            startBtn.disabled = false;
+            if (stream) {
+              stream.getTracks().forEach(track => track.stop());
+            }
+          }
+        };
+
+        mediaRecorder.start();
+      } catch (err) {
+        console.error(err);
+        statusEl.textContent = "Statut : accès micro refusé ou non disponible";
+      }
+    });
+
+    stopBtn.addEventListener("click", () => {
+      if (mediaRecorder && mediaRecorder.state !== "inactive") {
+        statusEl.textContent = "Statut : arrêt enregistrement...";
+        mediaRecorder.stop();
+      }
+    });
+  </script>
+</body>
+</html>
