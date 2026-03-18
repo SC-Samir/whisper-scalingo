@@ -36,7 +36,8 @@ async def transcribe(file: UploadFile = File(...)):
         return JSONResponse({
             "text": text,
             "language": info.language,
-            "duration": info.duration
+            "duration": info.duration,
+            "model": MODEL_SIZE
         })
     finally:
         if os.path.exists(temp_filename):

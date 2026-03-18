@@ -107,7 +107,7 @@
 
             const data = await response.json();
             resultEl.textContent = data.text || "(aucun texte détecté)";
-            statusEl.textContent = `Statut : terminé (langue: ${data.language || "unknown"})`;
+            statusEl.textContent = `Statut : terminé (langue: ${data.language || "unknown"}) (modèle: ${data.model || "unknown"})`;
           } catch (err) {
             console.error(err);
             resultEl.textContent = "Erreur pendant la transcription.";
