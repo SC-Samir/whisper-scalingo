@@ -50,11 +50,6 @@
     <button id="stopBtn" disabled>Stop and transcribe</button>
   </div>
 
-  <div>
-    <label for="apiKeyInput">API key:</label>
-    <input id="apiKeyInput" type="password" placeholder="Enter X-API-Key" />
-  </div>
-
   <div id="status">Status: idle</div>
   <div id="result">Transcript will appear here.</div>
 
@@ -65,15 +60,8 @@
 
     const startBtn = document.getElementById("startBtn");
     const stopBtn = document.getElementById("stopBtn");
-    const apiKeyInput = document.getElementById("apiKeyInput");
     const statusEl = document.getElementById("status");
     const resultEl = document.getElementById("result");
-    const API_KEY_STORAGE = "stt_api_key";
-
-    apiKeyInput.value = localStorage.getItem(API_KEY_STORAGE) || "";
-    apiKeyInput.addEventListener("input", () => {
-      localStorage.setItem(API_KEY_STORAGE, apiKeyInput.value);
-    });
 
     async function checkHealth() {
       try {
@@ -128,9 +116,6 @@
           try {
             const response = await fetch("/transcribe", {
               method: "POST",
-              headers: {
-                "X-API-Key": apiKeyInput.value || ""
-              },
               body: formData
             });
 

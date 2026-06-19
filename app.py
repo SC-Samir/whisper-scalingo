@@ -19,7 +19,6 @@ templates = Jinja2Templates(directory="templates")
 MODEL_USE = os.getenv("MODEL_USE", "small")
 DEFAULT_MODEL_CACHE_DIR = str(Path(tempfile.gettempdir()) / "models")
 MODEL_CACHE_DIR = os.getenv("MODEL_CACHE_DIR", DEFAULT_MODEL_CACHE_DIR)
-API_KEY = os.getenv("TRANSCRIBE_API_KEY", "")
 MAX_UPLOAD_BYTES = int(os.getenv("MAX_UPLOAD_BYTES", str(10 * 1024 * 1024)))
 RATE_LIMIT_WINDOW_SECONDS = int(os.getenv("RATE_LIMIT_WINDOW_SECONDS", "60"))
 RATE_LIMIT_MAX_REQUESTS = int(os.getenv("RATE_LIMIT_MAX_REQUESTS", "20"))
@@ -110,19 +109,13 @@ def startup_event():
 
 
 @app.middleware("http")
-async def add_security_headers_and_request_id(request: Request, call_next):
+async def add_request_id(request: Request, call_next):
     request_id = request.headers.get("X-Request-ID", str(uuid.uuid4()))
     request.state.request_id = request_id
 
     if request.method == "POST" and request.url.path == "/transcribe":
         client_ip = _client_ip(request)
-        if not API_KEY:
-            log_event("error", "Missing TRANSCRIBE_API_KEY configuration", request_id)
-            response = JSONResponse({"error": "Service unavailable"}, status_code=503)
-        elif request.headers.get("X-API-Key", "") != API_KEY:
-            log_event("warning", "Unauthorized transcribe request", request_id, ip=client_ip)
-            response = JSONResponse({"error": "Unauthorized"}, status_code=401)
-        elif not _check_rate_limit(client_ip):
+        if not _check_rate_limit(client_ip):
             log_event("warning", "Rate limit exceeded", request_id, ip=client_ip)
             response = JSONResponse({"error": "Too many requests"}, status_code=429)
         else:
@@ -131,9 +124,6 @@ async def add_security_headers_and_request_id(request: Request, call_next):
         response = await call_next(request)
 
     response.headers["X-Request-ID"] = request_id
-    response.headers["X-Content-Type-Options"] = "nosniff"
-    response.headers["Referrer-Policy"] = "no-referrer"
-    response.headers["Cache-Control"] = "no-store"
     return response
 
 
