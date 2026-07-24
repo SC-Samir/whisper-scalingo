@@ -16,10 +16,9 @@ from faster_whisper import WhisperModel
 app = FastAPI()
 templates = Jinja2Templates(directory="templates")
 
-MODEL_USE = os.getenv("MODEL_USE", "small")
+MODEL_SIZE = os.getenv("MODEL_SIZE", "small")
 DEFAULT_MODEL_CACHE_DIR = str(Path(tempfile.gettempdir()) / "models")
 MODEL_CACHE_DIR = os.getenv("MODEL_CACHE_DIR", DEFAULT_MODEL_CACHE_DIR)
-MAX_UPLOAD_BYTES = int(os.getenv("MAX_UPLOAD_BYTES", str(10 * 1024 * 1024)))
 RATE_LIMIT_WINDOW_SECONDS = int(os.getenv("RATE_LIMIT_WINDOW_SECONDS", "60"))
 RATE_LIMIT_MAX_REQUESTS = int(os.getenv("RATE_LIMIT_MAX_REQUESTS", "20"))
 TRANSCRIBE_TIMEOUT_SECONDS = int(os.getenv("TRANSCRIBE_TIMEOUT_SECONDS", "120"))
@@ -71,10 +70,10 @@ def warm_model():
         model_error = None
 
     try:
-        logger.info("Warming Whisper model in web container: %s", MODEL_USE)
+        logger.info("Warming Whisper model in web container: %s", MODEL_SIZE)
 
         loaded_model = WhisperModel(
-            MODEL_USE,
+            MODEL_SIZE,
             device="cpu",
             compute_type="int8",
             download_root=MODEL_CACHE_DIR,
@@ -85,7 +84,7 @@ def warm_model():
             model_status = "ready"
             model_error = None
 
-        logger.info("Model ready in web container: %s", MODEL_USE)
+        logger.info("Model ready in web container: %s", MODEL_SIZE)
 
     except Exception as exc:
         logger.exception("MODEL WARMUP ERROR: %s", repr(exc))
@@ -162,8 +161,6 @@ async def _write_upload_to_temp(upload_file: UploadFile, temp_filename: str) -> 
             if not chunk:
                 break
             total_size += len(chunk)
-            if total_size > MAX_UPLOAD_BYTES:
-                raise ValueError("upload_too_large")
             tmp_file.write(chunk)
     return total_size
 
@@ -187,7 +184,7 @@ async def home(request: Request):
 async def health():
     return {
         "ok": True,
-        "model": MODEL_USE,
+        "model": MODEL_SIZE,
         "status": model_status,
         "ready": model_status == "ready",
     }
@@ -205,7 +202,7 @@ async def transcribe(request: Request, file: UploadFile = File(...)):
                 "error": "Model warming up",
                 "status": model_status,
                 "ready": False,
-                "model": MODEL_USE,
+                "model": MODEL_SIZE,
             },
             status_code=503,
         )
@@ -244,15 +241,12 @@ async def transcribe(request: Request, file: UploadFile = File(...)):
             "text": text,
             "language": getattr(info, "language", None),
             "duration": getattr(info, "duration", None),
-            "model": MODEL_USE,
+            "model": MODEL_SIZE,
             "status": model_status,
             "ready": True,
         })
 
     except ValueError as exc:
-        if str(exc) == "upload_too_large":
-            log_event("warning", "Upload too large", request_id, ip=client_ip)
-            return JSONResponse({"error": "Payload too large"}, status_code=413)
         log_event("error", "Upload validation error", request_id, ip=client_ip)
         return JSONResponse({"error": "Invalid upload"}, status_code=400)
     except asyncio.TimeoutError:
